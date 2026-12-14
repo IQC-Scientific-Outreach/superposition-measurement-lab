@@ -956,6 +956,14 @@
   #domain-qubit .game-card-label { font:700 11px var(--sans); text-align:center; color:var(--ink); line-height:1.3; }
 
 </style>
+<style>
+  /* ---- Accessibility ---- */
+  button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible, summary:focus-visible{ outline: 3px solid #1a5fb4; outline-offset: 2px; }
+  /* Quiz answers were marked by colour only; add a tick / cross as well (WCAG 1.4.1). */
+  .quiz-btn.correct::after{ content: " \2713"; }
+  .quiz-btn.wrong::after{ content: " \2717"; }
+  @media (prefers-reduced-motion: reduce){ .flash{ animation: none !important; } }
+</style>
 </head>
 <body>
 <div class="shell">
@@ -1039,7 +1047,7 @@
     </div>
 
     <div class="beam-controls" id="laser-controls" style="display:none;">
-      <div class="status" id="laser-status">Adjust the angles to see how much light gets through.</div>
+      <div class="status" id="laser-status" aria-live="polite">Adjust the angles to see how much light gets through.</div>
     </div>
 
     <div class="beam-controls" id="photon-controls">
@@ -1135,7 +1143,7 @@
         <span class="quiz-stats-inline">Par: <span class="n" id="game-par">0</span></span>
       </div>
       <div class="quiz-history-icons-row"><svg id="game-history-svg" xmlns="http://www.w3.org/2000/svg"></svg></div>
-      <div id="game-message-box" class="game-message neutral">
+      <div id="game-message-box" class="game-message neutral" aria-live="polite">
         <div class="game-message-neutral-text">Play an object from your hand and try to help the photon survive.</div>
       </div>
       <div class="diagram-wrap" id="game-diagram-wrap">
@@ -1329,7 +1337,7 @@
         <span class="quiz-stats-inline">Par: <span class="n" id="game-par">0</span></span>
       </div>
       <div class="quiz-history-icons-row" id="game-history-row"></div>
-      <div id="game-message-box" class="game-message neutral">
+      <div id="game-message-box" class="game-message neutral" aria-live="polite">
         <div class="game-message-neutral-text">Play an object from your hand and try to help the qubit survive.</div>
       </div>
       <div class="quiz-diagram-wrap" id="game-diagram-wrap"></div>
@@ -5515,7 +5523,7 @@
       element titles and angles, readable by screen readers. */
 (function(){
   "use strict";
-  const TOGGLES = '.mode-switch button, .quick-btn';
+  const TOGGLES = '.mode-switch button, .quick-btn, .measurement-basis-row button';
   function syncPressed(){
     document.querySelectorAll(TOGGLES).forEach(function(b){
       const v = String(b.classList.contains('active'));
@@ -5645,6 +5653,126 @@
   domainDescriptionEl.textContent = DOMAIN_DESCRIPTIONS[currentDomain] || "";
   renderOpModeSwitch();
 })();
+</script>
+<script>
+/* Name each button group after the small caption beside it ("Speed", "Sound", ...). */
+document.querySelectorAll('.mode-switch').forEach(function(g){
+  if (g.getAttribute('role')) return;
+  var cap = g.previousElementSibling;
+  if (cap && /speed-label|domain-toolbar-label/.test(cap.className)){ g.setAttribute('role', 'group'); g.setAttribute('aria-label', cap.textContent.trim()); }
+});
+window.A11Y_SECTION_HEADINGS = [['#domain-polarization', 'Polarization lab'], ['#domain-spin', 'Spin lab'], ['#domain-qubit', 'Bra-ket lab']];
+/* ---------- Accessibility layer 2 (WCAG 2.0 AA / AODA) ----------
+   1. Keyboard focus is kept when a panel re-renders its buttons (the old
+      element is replaced, which would otherwise drop focus to the page top).
+   2. Quiz answers: right/wrong was shown by colour alone. Screen readers now
+      hear "Correct" / "Not quite, try again", and the button also shows a
+      tick or cross (see the matching CSS).
+   3. Small history strips are hidden from screen readers (the streak numbers
+      next to them already give that information as text).
+   4. Panels such as "Photon Lost!" are read out when they appear.
+   5. Section headings for screen-reader navigation (fixes h1 -> h3 jumps). */
+(function(){
+  "use strict";
+  var live = document.createElement('div');
+  live.className = 'a11y-sr-only'; live.setAttribute('role', 'status'); live.setAttribute('aria-live', 'polite');
+  document.body.appendChild(live);
+  function say(msg){ live.textContent = ''; setTimeout(function(){ live.textContent = msg; }, 30); }
+
+  // 1. focus restoration
+  var SCOPES = window.A11Y_FOCUS_SCOPES || '.quiz-question-col, .game-hand-section, .controls-row';
+  function firstUsable(scope){ return scope ? Array.prototype.filter.call(scope.querySelectorAll('button'), usable)[0] : null; }
+  var lastEl = null, lastKey = null;
+  function keyOf(el){
+    var sel = el.tagName.toLowerCase();
+    if (el.classList[0]) sel += '.' + CSS.escape(el.classList[0]);
+    for (var i = 0; i < el.attributes.length; i++){
+      var a = el.attributes[i];
+      if (a.name.indexOf('data-') === 0) sel += '[' + a.name + '="' + CSS.escape(a.value) + '"]';
+    }
+    return { sel: sel, text: (el.textContent || '').trim(), scope: el.closest(SCOPES) };
+  }
+  document.addEventListener('focusin', function(e){
+    if (e.target instanceof Element && e.target !== document.body){ lastEl = e.target; lastKey = keyOf(e.target); }
+  });
+  document.addEventListener('pointerdown', function(e){
+    if (!(e.target instanceof Element) || !e.target.closest('button,a,input,select,textarea,[tabindex]')) lastEl = null;
+  }, true);
+  function usable(x){ return x.isConnected && !x.disabled && x.offsetParent !== null; }
+  function restoreFocus(){
+    if (!lastEl) return;
+    var a = document.activeElement;
+    if (a && a !== document.body) return;
+    if (usable(lastEl)){ lastEl.focus({ preventScroll: true }); return; }
+    if (lastEl.isConnected){
+      // The control was hidden or disabled (e.g. a quiz question was answered): move to the
+      // first usable button in the same area instead.
+      var n = firstUsable(lastEl.closest(SCOPES));
+      if (n){ lastEl = null; n.focus({ preventScroll: true }); }
+      return;
+    }
+    var c = Array.prototype.filter.call(document.querySelectorAll(lastKey.sel), function(x){ return x.offsetParent !== null; });
+    var t = c.filter(function(x){ return (x.textContent || '').trim() === lastKey.text; })[0] || (c.length === 1 ? c[0] : null)
+      || (lastKey.scope && lastKey.scope.isConnected ? firstUsable(lastKey.scope) : null);
+    lastEl = null;
+    if (t){ t.focus({ preventScroll: true }); }
+  }
+
+  // Panels that appear (display:none -> shown) with news, e.g. "Photon Lost!", are read out.
+  var SHOW_SEL = window.A11Y_ANNOUNCE_ON_SHOW || '#quiz-lost-panel';
+
+  // 2. quiz feedback
+  function quizFeedback(m){
+    var b = m.target;
+    if (!b.classList || !b.classList.contains('quiz-btn')) return;
+    var was = m.oldValue || '';
+    if (b.classList.contains('correct') && was.indexOf('correct') < 0) say('Correct: ' + b.textContent.trim());
+    else if (b.classList.contains('wrong') && was.indexOf('wrong') < 0) say('Not quite: ' + b.textContent.trim() + ' is not right. Try again.');
+  }
+
+  function hideHistory(){
+    document.querySelectorAll('#quiz-history-svg, #game-history-svg').forEach(function(s){ s.setAttribute('aria-hidden', 'true'); s.setAttribute('focusable', 'false'); });
+  }
+
+  var queued = false;
+  new MutationObserver(function(ms){
+    ms.forEach(function(m){
+      if (m.type !== 'attributes') return;
+      if (m.attributeName === 'class') quizFeedback(m);
+    });
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(function(){ queued = false; restoreFocus(); });
+  }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
+  document.querySelectorAll(SHOW_SEL).forEach(function(p){
+    var shown = p.offsetParent !== null;
+    new MutationObserver(function(){
+      var now = p.offsetParent !== null;
+      if (now && !shown) say(p.textContent.replace(/\s+/g, ' ').trim());
+      shown = now;
+    }).observe(p, { attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
+  });
+  hideHistory();
+
+  // 5. headings
+  (window.A11Y_SECTION_HEADINGS || []).forEach(function(h){
+    var host = document.querySelector(h[0]);
+    if (!host) return;
+    var el = document.createElement('h2');
+    el.className = 'a11y-sr-only'; el.textContent = h[1];
+    host.insertBefore(el, host.firstChild);
+  });
+})();
+</script>
+<style>.a11y-sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}</style>
+<script>
+/* Accessibility: tell screen-reader users when a link opens in a new tab (UW accessible-content guidance; WCAG 3.2.5). */
+document.querySelectorAll('a[target="_blank"]').forEach(function(a){
+  var lbl = a.getAttribute('aria-label');
+  if (/new (tab|window)/i.test(a.textContent + ' ' + (lbl || ''))) return;
+  if (lbl) { a.setAttribute('aria-label', lbl + ' (opens in a new tab)'); return; }
+  var s = document.createElement('span'); s.className = 'a11y-sr-only'; s.textContent = ' (opens in a new tab)'; a.appendChild(s);
+});
 </script>
 </body>
 </html>
